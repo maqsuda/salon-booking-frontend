@@ -3,6 +3,7 @@
 import * as React from "react"
 import Image from "next/image"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import {
   Camera,
   Eye,
@@ -18,6 +19,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { authClient } from "@/lib/auth-client"
 
 type SignUpFormData = {
   name: string
@@ -45,10 +47,14 @@ export function SignUpForm() {
     agreeToTerms: false,
     photo: null,
   })
+
+
+
+  const router = useRouter()
   const [showPassword, setShowPassword] = React.useState(false)
   const [photoPreview, setPhotoPreview] = React.useState<string | null>(null)
   const [error, setError] = React.useState<string | null>(null)
-  const [submitted, setSubmitted] = React.useState<SignUpFormData | null>(null)
+  const [isSubmitting, setIsSubmitting] = React.useState(false)
   const fileInputRef = React.useRef<HTMLInputElement>(null)
 
   // Release the previous preview URL whenever it changes / on unmount
@@ -62,7 +68,6 @@ export function SignUpForm() {
     const { name, value } = event.target
     setForm((prev) => ({ ...prev, [name]: value }))
     setError(null)
-    setSubmitted(null)
   }
 
   const handlePhotoChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -84,7 +89,6 @@ export function SignUpForm() {
     setForm((prev) => ({ ...prev, photo: file }))
     setPhotoPreview(URL.createObjectURL(file))
     setError(null)
-    setSubmitted(null)
   }
 
   const handleRemovePhoto = () => {
@@ -93,35 +97,65 @@ export function SignUpForm() {
     if (fileInputRef.current) fileInputRef.current.value = ""
   }
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    setError(null)
 
     if (form.password !== form.confirmPassword) {
       setError("Passwords do not match. Please try again.")
-      setSubmitted(null)
       return
     }
 
     if (!form.agreeToTerms) {
       setError("Please accept the Terms & Conditions to continue.")
-      setSubmitted(null)
       return
     }
 
-    // Collect the form data (backend integration will go here later)
-    const collected: SignUpFormData = {
+    setIsSubmitting(true)
+
+    // 1. Upload the profile photo first (if selected) to get a hosted URL
+    let imageUrl: string | undefined
+    if (form.photo) {
+      const uploadData = new FormData()
+      uploadData.append("file", form.photo)
+
+      const uploadResponse = await fetch("/api/upload/avatar", {
+        method: "POST",
+        body: uploadData,
+      })
+      const uploadResult = await uploadResponse.json().catch(() => null)
+
+      if (!uploadResponse.ok || !uploadResult?.url) {
+        setIsSubmitting(false)
+        setError(
+          uploadResult?.error ??
+            "Photo upload failed. Please try again."
+        )
+        return
+      }
+
+      imageUrl = uploadResult.url
+    }
+
+    // 2. Create the Better Auth account with the uploaded photo URL
+    const { data, error: signUpError } = await authClient.signUp.email({
       name: form.name.trim(),
       email: form.email.trim(),
       phone: form.phone.trim(),
       password: form.password,
-      confirmPassword: form.confirmPassword,
-      agreeToTerms: form.agreeToTerms,
-      photo: form.photo,
+      ...(imageUrl ? { image: imageUrl } : {}),
+      callbackURL: "/signin",
+    })
+
+    setIsSubmitting(false)
+
+    if (signUpError) {
+      setError(signUpError.message ?? "Sign up failed. Please try again.")
+      return
     }
 
-    console.log("Sign Up Form Data:", collected)
-    setError(null)
-    setSubmitted(collected)
+    console.log("Signed up successfully:", data)
+    router.push("/signin")
   }
 
   return (
@@ -264,9 +298,9 @@ export function SignUpForm() {
               type={showPassword ? "text" : "password"}
               value={form.password}
               onChange={handleChange}
-              placeholder="Create a password (min. 6 characters)"
+              placeholder="Create a password (min. 8 characters)"
               autoComplete="new-password"
-              minLength={6}
+              minLength={8}
               required
               className={`${inputClass} pr-11 pl-10`}
             />
@@ -353,24 +387,13 @@ export function SignUpForm() {
 
         <button
           type="submit"
-          className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#b4536b] px-6 text-sm font-medium text-white shadow-md shadow-[#b4536b]/25 transition-colors hover:bg-[#9d4459] focus-visible:ring-2 focus-visible:ring-[#b4536b]/40 focus-visible:ring-offset-2 focus-visible:ring-offset-white focus-visible:outline-none"
+          disabled={isSubmitting}
+          className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#b4536b] px-6 text-sm font-medium text-white shadow-md shadow-[#b4536b]/25 transition-colors hover:bg-[#9d4459] focus-visible:ring-2 focus-visible:ring-[#b4536b]/40 focus-visible:ring-offset-2 focus-visible:ring-offset-white focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
         >
           <UserPlus className="size-4" />
-          Create Account
+          {isSubmitting ? "Creating Account..." : "Create Account"}
         </button>
       </form>
-
-      {submitted && (
-        <div
-          role="status"
-          className="mt-5 rounded-xl border border-[#f0d7de] bg-[#fdf3f5] p-3.5 text-xs text-[#7a3b4c]"
-        >
-          <p className="font-semibold">Form data collected ✅</p>
-          <p className="mt-1 leading-relaxed">
-            Open the browser console to see the submitted data.
-          </p>
-        </div>
-      )}
 
       {/* Toggle to Sign In */}
       <p className="mt-8 text-center text-sm text-[#7a6866]">

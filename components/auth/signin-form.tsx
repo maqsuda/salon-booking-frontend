@@ -7,6 +7,7 @@ import { Eye, EyeOff, Lock, LogIn, Mail } from "lucide-react"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { authClient } from "@/lib/auth-client"
 
 type SignInFormData = {
   email: string
@@ -37,7 +38,7 @@ export function SignInForm() {
     }))
   }
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
 
     // Collect the form data (backend integration will go here later)
@@ -46,6 +47,12 @@ export function SignInForm() {
       password: form.password,
       remember: form.remember,
     }
+    const { data, error } = await authClient.signIn.email({
+      email: form.email.trim(), // required, The email address of the user.
+      password: form.password, // required, The password of the user. It should be at least 8 characters long and max 128 by default.
+      rememberMe: true, // If false, the user will be signed out when the browser is closed. (optional) (default: true)
+      callbackURL: "/", // An optional URL to redirect to after the user signs in. (optional)
+    })
 
     console.log("Sign In Form Data:", collected)
     setSubmitted(collected)

@@ -10,8 +10,22 @@ export const auth = betterAuth({
   database: mongodbAdapter(db, {
     client,
   }),
+
   emailAndPassword: {
     enabled: true,
+  },
+  user: {
+    additionalFields: {
+      role: {
+        type: "string",
+        input: false,
+        defaultValue: "user",
+      },
+      phone: {
+        type: "string",
+        required: false,
+      },
+    },
   },
   socialProviders: {
     google: {
